@@ -1,5 +1,6 @@
 #include <string>
 #include <iostream>
+#include "download.h"
 
 int main(int argc, char* argv[]) {
     if (argc == 1) {
@@ -7,7 +8,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    int threads = 1;
+    size_t threads = 1;
     std::string dest = ".";
     std::string url = argv[1];
 
@@ -20,11 +21,19 @@ int main(int argc, char* argv[]) {
         else if (arg == "--threads") {
             threads = std::stoi(argv[i+1]);
             i += 2;
-        }
+        } 
         else {
             std::cerr << "error: unknown subcommand.";
             return 1;
         }
+    }
+
+    std::string err;
+    if (!download(url, dest, threads, err)) {
+        std::cerr << "error: " << err << "\n";
+        return 1;
+    } else {
+        std::cout << "success.";
     }
 
     return 0;
