@@ -23,6 +23,8 @@ bool download(const std::string& url, const std::string& dest, size_t threads, s
 
     curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl.get(), CURLOPT_ERRORBUFFER, errbuf);
+    curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L); // redirect if an url needs it
+    curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "getfile/0.1");
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_callback);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &data);
 
