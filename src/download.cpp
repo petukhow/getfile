@@ -1,43 +1,82 @@
 #include "curl/curl.h"
 #include "curl.h"
 #include <curl/easy.h>
+#include <curl/system.h>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <ostream>
+#include <utility>
 
-static size_t write_callback(char* ptr, size_t size, size_t nmemb, void* data) {
-    auto userdata = static_cast<std::ofstream*>(data);
-    userdata->write(ptr, size*nmemb);
-    if (userdata->fail()) return 1;
+namespace {
+    size_t write_callback(char* ptr, size_t size, size_t nmemb, void* data) {
+        auto userdata = static_cast<std::ofstream*>(data);
+        userdata->write(ptr, size*nmemb);
+        if (userdata->fail()) return 1;
 
-    return size * nmemb;
-}
-
-static int progress_callback(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow) {
-    const int dltotal_mib = dltotal / (1024*1024);
-    if (dltotal <= 0) {
-        std::cout << "\r" << dlnow / (1024*1024) << "MiB" << std::flush; 
-    } else {
-        int dlnow_mib = (int)dlnow / (1024*1024);
-        int percent = dlnow * 100 / dltotal;
-        int to_fill = percent / 2;
-        
-        std::string progress = "[-------------------------------------------------]";
-
-        for (size_t i = 1; i < to_fill; ++i) {
-            progress[i] = '#';
-        }
-
-        std::cout << "\r" << dlnow_mib << " MiB  "
-           << progress << " " << percent << "%" << std::flush;
+        return size * nmemb;
     }
-    
-    return 0;
-}
+
+    size_t helper_callback(char* ptr, size_t size, size_t nmemb, void* data) {
+        return size * nmemb;
+    }
+
+    int progress_callback(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow) {
+        const int dltotal_mib = dltotal / (1024*1024);
+        if (dltotal <= 0) {
+            std::cout << "\r" << dlnow / (1024*1024) << "MiB" << std::flush; 
+        } else {
+            int dlnow_mib = (int)dlnow / (1024*1024);
+            int percent = dlnow * 100 / dltotal;
+            int to_fill = percent / 2;
+            
+            std::string progress = "[-------------------------------------------------]";
+
+            for (size_t i = 1; i < to_fill; ++i) {
+                progress[i] = '#';
+            }
+
+            std::cout << "\r" << dlnow_mib << " MiB  "
+            << progress << " " << percent << "%" << std::flush;
+        }
+        
+        return 0;
+    }
+
+    std::optional<std::pair<curl_off_t, bool>> get_file_info(const std::string& url) {
+        Curl curl;
+
+        // check file's size
+        curl_easy_setopt(curl.get(), CURLOPT_NOBODY, 1L);  // download only headers
+        curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
+        curl_easy_perform(curl.get());
+
+        curl_off_t content_length;
+        curl_easy_getinfo(curl.get(), CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &content_length);
+
+        // check Ranges support (for multithread downloading)
+        curl_easy_setopt(curl.get(), CURLOPT_NOBODY, 0L);
+        curl_easy_setopt(curl.get(), CURLOPT_HTTPGET, 1L); 
+        curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, helper_callback);
+
+        curl_easy_setopt(curl.get(), CURLOPT_RANGE, "0-99"); 
+        CURLcode result = curl_easy_perform(curl.get());
+
+        if (result != CURLE_OK) return std::nullopt;
+
+        long response_code;
+        curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &response_code);
+        bool supports_ranges = (response_code == 206);
+
+        return std::make_pair(content_length, supports_ranges);
+    }
+} // namespace
 
 bool download(const std::string& url, const std::string& dest, size_t threads, std::string& error) {
     Curl curl;
     char errbuf[CURL_ERROR_SIZE] = {0};
+    curl_off_t content_length;
+
     std::ofstream data(dest, std::ios::binary);
     if (!data.is_open()) {
         error = "error while opening a file.";
@@ -49,6 +88,7 @@ bool download(const std::string& url, const std::string& dest, size_t threads, s
     curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L); // redirects if an url needs it
     curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "getfile/0.1");
     curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
+
     curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, progress_callback);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_callback);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &data);
