@@ -4,7 +4,7 @@
 
 int main(int argc, char* argv[]) {
     if (argc == 1) {
-        std::cerr << "usage: getfile [url] [subcommand]";
+        std::cerr << "usage: getfile [url] [subcommand]\n";
         return 1;
     }
 
@@ -23,7 +23,7 @@ int main(int argc, char* argv[]) {
             i += 2;
         } 
         else {
-            std::cerr << "error: unknown subcommand.";
+            std::cerr << "error: unknown subcommand.\n";
             return 1;
         }
     }
@@ -32,8 +32,9 @@ int main(int argc, char* argv[]) {
     if (!download(url, dest, threads, err)) {
         std::cerr << "error: " << err << "\n";
         return 1;
-    } else {
-        std::cout << "success.";
+    }
+    else {
+        std::cout << "success.\n";
     }
 
     return 0;
