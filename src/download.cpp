@@ -4,9 +4,11 @@
 #include <curl/easy.h>
 #include <curl/system.h>
 #include <fstream>
+#include <ios>
 #include <iostream>
 #include <optional>
 #include <ostream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -87,6 +89,40 @@ namespace {
         return std::make_pair(content_length, supports_ranges);
     }
 } // namespace
+
+bool download_range(const std::string& url, const std::string& dest, curl_off_t start, curl_off_t end, std::string& error) {
+    Curl curl;
+    char errbuf[CURL_ERROR_SIZE] = {0};
+
+    std::fstream file(dest, std::ios::binary | std::ios::in | std::ios::out);
+    WriteContext data {&file, start};
+    if (!data.file->is_open()) {
+        error = "error while opening a file.";
+        return 0;
+    }
+
+    curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl.get(), CURLOPT_ERRORBUFFER, errbuf);
+    curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L); // redirects if an url needs it
+    curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "getfile/0.1");
+    curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
+    std::string range = ""; range += std::to_string(start); range += '-'; range += std::to_string(end);
+    curl_easy_setopt(curl.get(), CURLOPT_RANGE, range.c_str());
+    // curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, progress_callback);
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_callback);
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &data);
+
+    CURLcode result = curl_easy_perform(curl.get());
+    std::cout << "\n";
+    
+    if (result == CURLE_OK) {
+        return 1;
+    }
+    else {
+        error = errbuf;
+        return 0;
+    }
+}
 
 bool download(const std::string& url, const std::string& dest, size_t threads, std::string& error) {
     Curl curl;
