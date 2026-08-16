@@ -36,11 +36,11 @@ namespace {
         if (ctx->file->fail()) return 1;
 
         ctx->offset += size*nmemb;
-        return size * nmemb;
+        return size*nmemb;
     }
 
     size_t helper_callback(char* ptr, size_t size, size_t nmemb, void* data) {
-        return size * nmemb;
+        return size*nmemb;
     }
 
     int progress_callback(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow) {
@@ -108,10 +108,10 @@ bool download_range(const std::string& url, const std::string& dest, curl_off_t 
 
     curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl.get(), CURLOPT_ERRORBUFFER, errbuf);
-    curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L); // redirects if an url needs it
+    curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L); // redirects to the next page if an url needs it
     curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "getfile/0.1");
     curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
-    std::string range = ""; range += std::to_string(start); range += '-'; range += std::to_string(end);
+    std::string range = ""; range += std::to_string(start); range += '-'; range += std::to_string(end); // construct a range string
     curl_easy_setopt(curl.get(), CURLOPT_RANGE, range.c_str());
     // curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, progress_callback);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_callback);
@@ -130,13 +130,14 @@ bool download_range(const std::string& url, const std::string& dest, curl_off_t 
     }
 }
 
-bool download_singlethreaded(const std::string& url, const std::string& dest, size_t threads, std::string& error) {
+bool download_singlethreaded(const std::string& url, const std::string& dest, std::string& error) {
     Curl curl;
     char errbuf[CURL_ERROR_SIZE] = {0};
     curl_off_t content_length;
 
-    std::ofstream data(dest, std::ios::binary);
-    if (!data.is_open()) {
+    std::fstream file(dest, std::ios::binary | std::ios::in | std::ios::out);
+    WriteContext data {&file, 0};
+    if (!data.file->is_open()) {
         error = "error while opening a file.";
         return 0;
     }
@@ -147,12 +148,12 @@ bool download_singlethreaded(const std::string& url, const std::string& dest, si
     curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "getfile/0.1");
     curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
 
-    curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, progress_callback);
+    // curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, progress_callback);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_callback);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &data);
 
     CURLcode result = curl_easy_perform(curl.get());
-    std::cout << "\n";
+    // std::cout << "\n";
     
     if (result == CURLE_OK) {
         return 1;
@@ -190,7 +191,7 @@ bool download(const std::string &url, const std::string &dest, size_t threads, s
         bool success = download_multithreaded(url, dest, threads, info->first, error);
         return success;
     } else {
-        bool success = download_singlethreaded(url, dest, threads, error);
+        bool success = download_singlethreaded(url, dest, error);
         return success;
     }
 }
