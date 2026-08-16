@@ -7,8 +7,20 @@
 #include <optional>
 #include <ostream>
 #include <utility>
+#include <vector>
 
 namespace {
+    std::vector<std::pair<curl_off_t, curl_off_t>> compute_ranges(curl_off_t size, size_t threads) {
+        std::vector<std::pair<curl_off_t, curl_off_t>> ranges;
+        curl_off_t chunk_size = size / threads;
+        for (size_t i = 0; i < threads-1; ++i) {
+            std::pair<curl_off_t, curl_off_t> range = {chunk_size*i, chunk_size*(i+1)-1};
+            ranges.push_back(range);
+        }
+        ranges.push_back({chunk_size*(threads-1), size-1});
+        return ranges;
+    }
+
     size_t write_callback(char* ptr, size_t size, size_t nmemb, void* data) {
         auto userdata = static_cast<std::ofstream*>(data);
         userdata->write(ptr, size*nmemb);
