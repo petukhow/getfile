@@ -6,13 +6,17 @@
 #include <fstream>
 #include <ios>
 #include <iostream>
+#include <mutex>
 #include <optional>
 #include <ostream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 namespace {
+    std::mutex write_error;
+
     std::vector<std::pair<curl_off_t, curl_off_t>> compute_ranges(curl_off_t size, size_t threads) {
         std::vector<std::pair<curl_off_t, curl_off_t>> ranges;
         curl_off_t chunk_size = size / threads;
@@ -84,9 +88,9 @@ namespace {
 
         long response_code;
         curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &response_code);
-        bool supports_ranges = (response_code == 206);
+        bool info = (response_code == 206);
 
-        return std::make_pair(content_length, supports_ranges);
+        return std::make_pair(content_length, info);
     }
 } // namespace
 
@@ -97,6 +101,7 @@ bool download_range(const std::string& url, const std::string& dest, curl_off_t 
     std::fstream file(dest, std::ios::binary | std::ios::in | std::ios::out);
     WriteContext data {&file, start};
     if (!data.file->is_open()) {
+        std::lock_guard<std::mutex> guard(write_error);
         error = "error while opening a file.";
         return 0;
     }
@@ -113,18 +118,19 @@ bool download_range(const std::string& url, const std::string& dest, curl_off_t 
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &data);
 
     CURLcode result = curl_easy_perform(curl.get());
-    std::cout << "\n";
+    // std::cout << "\n";
     
     if (result == CURLE_OK) {
         return 1;
     }
     else {
+        std::lock_guard<std::mutex> guard(write_error);
         error = errbuf;
         return 0;
     }
 }
 
-bool download(const std::string& url, const std::string& dest, size_t threads, std::string& error) {
+bool download_singlethreaded(const std::string& url, const std::string& dest, size_t threads, std::string& error) {
     Curl curl;
     char errbuf[CURL_ERROR_SIZE] = {0};
     curl_off_t content_length;
@@ -156,3 +162,36 @@ bool download(const std::string& url, const std::string& dest, size_t threads, s
         return 0;
     }
 }
+
+bool download_multithreaded(const std::string& url, const std::string& dest, size_t threads, curl_off_t size, std::string& error) {
+    std::ofstream file(dest, std::ios::binary);
+    file.seekp(size-1);
+
+    char zero = '\0';
+    file.write(&zero, 1); // get proper file's size
+
+    std::vector<std::pair<curl_off_t, curl_off_t>> ranges = compute_ranges(size, threads);
+    std::vector<std::thread> dlthreads;
+    for (size_t i = 0; i < threads; ++i) {
+        dlthreads.emplace_back(download_range, url, dest, ranges[i].first, ranges[i].second, std::ref(error));
+    }
+    for (size_t i = 0; i < threads; ++i) {
+        dlthreads[i].join();
+    }
+    if (!error.empty()) {
+        return 0;
+    }
+    return 1;
+}
+
+bool download(const std::string &url, const std::string &dest, size_t threads, std::string &error) {
+    std::optional<std::pair<curl_off_t, bool>> info = get_file_info(url);
+    if (threads > 1 && info.has_value() && info->second) {
+        bool success = download_multithreaded(url, dest, threads, info->first, error);
+        return success;
+    } else {
+        bool success = download_singlethreaded(url, dest, threads, error);
+        return success;
+    }
+}
+
