@@ -1,3 +1,4 @@
+#include "download.h"
 #include "curl/curl.h"
 #include "curl.h"
 #include <curl/easy.h>
@@ -22,10 +23,13 @@ namespace {
     }
 
     size_t write_callback(char* ptr, size_t size, size_t nmemb, void* data) {
-        auto userdata = static_cast<std::ofstream*>(data);
-        userdata->write(ptr, size*nmemb);
-        if (userdata->fail()) return 1;
+        WriteContext* ctx = static_cast<WriteContext*>(data);
+        ctx->file->seekp(ctx->offset);
+        ctx->file->write(ptr, size*nmemb);
 
+        if (ctx->file->fail()) return 1;
+
+        ctx->offset += size*nmemb;
         return size * nmemb;
     }
 
